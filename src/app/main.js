@@ -18,6 +18,10 @@ function createRuntimeBridge() {
     rawTotalPatchCount: 0,
     patchLabels: [],
     diffMode: "auto",
+    fiberPhase: "IDLE",
+    fiberUnits: 0,
+    fiberSlices: 0,
+    fiberYields: 0,
     isMounted: false,
   };
   const listeners = new Set();
@@ -96,7 +100,9 @@ function syncRuntimeInspector(root, snapshot) {
   }
 
   if (meta) {
-    meta.textContent = `Reason: ${snapshot.reason ?? "bootstrap"} · Diff: ${snapshot.diffMode ?? "auto"}`;
+    meta.textContent =
+      `Reason: ${snapshot.reason ?? "bootstrap"} · Fiber: ${snapshot.fiberPhase ?? "IDLE"} ` +
+      `(${snapshot.fiberUnits ?? 0}u/${snapshot.fiberSlices ?? 0}s/${snapshot.fiberYields ?? 0}y)`;
   }
 
   renderInspectorPatchRows(root, snapshot.patchLabels ?? []);
@@ -129,6 +135,10 @@ function buildInspectorSnapshot(app, runtimeBridge) {
     rawTotalPatchCount: inspection.engine?.rawTotalPatchCount ?? inspection.rawTotalPatchCount ?? 0,
     patchLabels: inspection.engine?.patchLabels ?? [],
     diffMode: component.diffMode ?? "auto",
+    fiberPhase: inspection.engine?.lastFiberStats?.phase ?? "IDLE",
+    fiberUnits: inspection.engine?.lastFiberStats?.units ?? 0,
+    fiberSlices: inspection.engine?.lastFiberStats?.slices ?? 0,
+    fiberYields: inspection.engine?.lastFiberStats?.yields ?? 0,
     isMounted: component.isMounted ?? false,
   };
 }

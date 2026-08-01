@@ -1,6 +1,7 @@
 import { runAppTests } from "../src/tests/app.test.js";
 import { installTestDomEnvironment } from "../src/tests/support/testDomEnvironment.js";
 import { runEngineTests } from "../src/tests/engine.test.js";
+import { runFiberTests } from "../src/tests/fiber.test.js";
 import { runHistoryTests } from "../src/tests/history.test.js";
 import { runInspectTests } from "../src/tests/inspect.test.js";
 import { runIntegrationTests } from "../src/tests/integration.test.js";
@@ -20,6 +21,7 @@ const suites = [
   { name: "pokeApiClient", run: runPokeApiClientTests },
   { name: "history", run: runHistoryTests },
   { name: "engine", run: runEngineTests },
+  { name: "fiber", run: runFiberTests },
   { name: "integration", run: runIntegrationTests },
   { name: "runtime", run: runRuntimeTests },
   { name: "app", run: runAppTests },

@@ -122,8 +122,8 @@ flowchart TD
   C --> D[update 실행]
   D --> E[App 함수 재실행]
   E --> F[새 VNode 생성]
-  F --> G[diff로 patch 계산]
-  G --> H[patch를 DOM에 반영]
+  F --> G[work-in-progress Fiber reconciliation]
+  G --> H[Fiber effect commit]
   H --> I[commitEffects 실행]
 ```
 
@@ -135,11 +135,11 @@ flowchart TD
 
 1. 이전 VNode 보관
 2. 새 VNode 생성
-3. 둘을 비교
-4. 정말 바뀐 부분만 patch로 계산
-5. patch만 실제 DOM에 반영
+3. 이전 alternate와 Fiber 단위로 비교
+4. 정말 바뀐 부분만 effect flag로 기록
+5. 완성된 effect만 실제 DOM에 commit
 
-이것이 `Virtual DOM + Diff + Patch` 흐름이다.
+이것이 `Virtual DOM + Fiber render/commit` 흐름이다.
 
 ## 6. `useState` 내부 동작
 
@@ -269,6 +269,6 @@ unmount는 단순히 DOM만 지우는 것이 아니다.
 
 한 줄로 요약하면 아래와 같다.
 
-> `FunctionComponent`가 Hook 상태를 슬롯 배열로 들고 있고, 상태가 바뀌면 새 VNode를 계산해 diff/patch로 DOM을 최소 수정한 뒤, 마지막에 effect를 commit 한다.
+> `FunctionComponent`가 Hook 상태를 슬롯 배열로 들고 있고, 상태가 바뀌면 새 VNode를 Fiber 작업 단위로 reconciliation한 뒤, 완성된 DOM effect와 Hook effect를 순서대로 commit 한다.
 
 이 흐름을 이해하면 나머지 코드도 훨씬 읽기 쉬워진다.

@@ -18,5 +18,7 @@ export { useEffect } from "./core/runtime/hooks/useEffect.js";
 export { useMemo } from "./core/runtime/hooks/useMemo.js";
 
 export { createEngine } from "./core/engine/createEngine.js";
+export { createFiberRenderer } from "./core/fiber/createFiberRenderer.js";
+export { FIBER_FLAGS, FIBER_PHASES } from "./core/fiber/constants.js";
 export { diff } from "./core/reconciler/diff.js";
 export { applyPatches } from "./core/renderer-dom/patch.js";

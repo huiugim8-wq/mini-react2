@@ -135,6 +135,8 @@ export class FunctionComponent {
     }
 
     const lastRenderPatchCount = countDisplayPatches(this.lastPatches);
+    const fiberSnapshot = this.engine?.inspect?.();
+    const fiberStats = fiberSnapshot?.lastFiberStats ?? {};
 
     this.runtimeBridge.publish({
       reason,
@@ -146,6 +148,10 @@ export class FunctionComponent {
       rawTotalPatchCount: this.rawTotalPatchCount,
       patchLabels: summarizePatchLabels(this.lastPatches),
       diffMode: this.diffMode,
+      fiberPhase: fiberStats.phase ?? "IDLE",
+      fiberUnits: fiberStats.units ?? 0,
+      fiberSlices: fiberStats.slices ?? 0,
+      fiberYields: fiberStats.yields ?? 0,
       isMounted: this.isMounted,
     });
   }
@@ -198,7 +204,7 @@ export class FunctionComponent {
     // [시작 7] 첫 렌더를 수행해 초기 VNode를 만든다.
     const nextVNode = this.performRender(props);
 
-    // createEngine은 실제 diff/patch와 DOM 반영을 맡는 저수준 엔진이다.
+    // createEngine은 Fiber reconciliation과 DOM commit을 맡는 저수준 엔진이다.
     // FunctionComponent는 그 위에 Hook과 렌더 생명주기를 얹는다.
     this.engine = createEngine({
       root,
@@ -207,7 +213,7 @@ export class FunctionComponent {
       historyLimit: this.historyLimit,
     });
 
-    // [시작 8] 최초 mount는 oldVNode가 없으므로 diff 없이 DOM을 한 번에 생성한다.
+    // [시작 8] 최초 mount는 alternate가 없는 Fiber 트리를 만들고 commit한다.
     this.engine.render(nextVNode);
     this.currentVNode = nextVNode;
     this.lastPatches = [];
@@ -233,8 +239,8 @@ export class FunctionComponent {
 
     // [업데이트 5] update 전체 사이클:
     // 1) 새 VNode 생성
-    // 2) 이전 VNode와 diff
-    // 3) 필요한 DOM patch만 적용
+    // 2) 이전 Fiber alternate와 reconciliation
+    // 3) 완성된 work-in-progress의 DOM effect commit
     // 4) DOM 반영 후 effect commit
     const nextVNode = this.performRender(this.currentProps);
     const result = this.engine.patch(nextVNode);

@@ -4,31 +4,19 @@
  * - current vnode, history, diff mode, DOM 동기화를 하나의 객체로 묶는다.
  *
  * Easy explanation:
- * - 이 파일은 저수준 Virtual DOM 엔진 자체를 만든다.
+ * - 이 파일은 저수준 Fiber / Virtual DOM 엔진 자체를 만든다.
  * - v3에서는 FunctionComponent가 더 상위 개념이지만,
- *   실제 diff/patch/history는 여전히 이 엔진이 담당한다.
+ *   실제 Fiber reconciliation/commit/history는 이 엔진이 담당한다.
  */
 
 import { DIFF_MODES } from "../shared/constants.js";
-import { createDomFromVNode } from "../renderer-dom/createDom.js";
-import { applyPatches } from "../renderer-dom/patch.js";
-import { diff } from "../reconciler/diff.js";
+import { createFiberRenderer } from "../fiber/createFiberRenderer.js";
 import { createHistory } from "../history/createHistory.js";
 import { pushHistory, redoHistory, undoHistory } from "../history/historyApi.js";
 import { inspectEngine } from "./inspect.js";
 
 function isValidDiffMode(mode) {
   return Object.values(DIFF_MODES).includes(mode);
-}
-
-function clearRoot(root) {
-  while (root.firstChild) {
-    root.removeChild(root.firstChild);
-  }
-}
-
-function getManagedDomRoot(root) {
-  return root.firstChild ?? null;
 }
 
 function isDisplayPatch(patch) {
@@ -51,17 +39,12 @@ function countDisplayPatches(patches = []) {
   return patches.filter(isDisplayPatch).length;
 }
 
-function syncRoot(root, vnode) {
-  clearRoot(root);
-  root.appendChild(createDomFromVNode(vnode));
-}
-
 /**
  * 목적:
  * - 문서에서 정의한 공개 API 형태의 engine 인스턴스를 생성한다.
  *
  * 부작용:
- * - root DOM을 실제로 렌더링/patch 할 수 있다.
+ * - root DOM을 Fiber render/commit 경로로 갱신할 수 있다.
  */
 export function createEngine(options = {}) {
   const root = options.root;
@@ -74,6 +57,12 @@ export function createEngine(options = {}) {
     throw new Error(`Unsupported diff mode: ${options.diffMode}`);
   }
 
+  const fiberRenderer = createFiberRenderer({
+    container: root,
+    diffMode: options.diffMode ?? DIFF_MODES.AUTO,
+    maxUnitsPerSlice: options.maxUnitsPerSlice ?? 50,
+    onPhaseChange: options.onFiberPhaseChange,
+  });
   const state = {
     root,
     currentVNode: options.initialVNode,
@@ -84,64 +73,71 @@ export function createEngine(options = {}) {
     lastPatches: [],
     totalPatchCount: 0,
     rawTotalPatchCount: 0,
+    fiberRenderer,
+    lastFiberEffects: [],
+    lastFiberStats: null,
   };
+
+  function commitFiberResult(nextVNode, result, options = {}) {
+    state.currentVNode = nextVNode;
+    state.lastPatches = options.exposePatches === false ? [] : result.patches;
+    state.lastFiberEffects = result.effects;
+    state.lastFiberStats = result.stats;
+
+    if (options.pushHistory) {
+      state.totalPatchCount += countDisplayPatches(result.patches);
+      state.rawTotalPatchCount += result.patches.length;
+      pushHistory(state.history, nextVNode);
+    }
+
+    return {
+      patches: state.lastPatches,
+      effects: result.effects,
+      fiberStats: result.stats,
+      previousVNode: state.history.entries[Math.max(0, state.history.currentIndex - 1)],
+      currentVNode: state.currentVNode,
+    };
+  }
 
   return {
     render(vnode) {
-      syncRoot(state.root, vnode);
-      state.currentVNode = vnode;
-      state.lastPatches = [];
+      const result = state.fiberRenderer.renderSync(vnode);
+      commitFiberResult(vnode, result, {
+        exposePatches: false,
+        pushHistory: false,
+      });
       return vnode;
     },
 
     patch(nextVNode) {
-      // The engine manages a container root and renders the VNode tree inside it.
-      // Patch paths are calculated relative to the rendered VNode root, so we must
-      // apply patches against the mounted child node rather than the container itself.
-      const managedDomRoot = getManagedDomRoot(state.root);
+      const hadMountedTree = Boolean(state.fiberRenderer.getCurrentRoot());
+      const result = state.fiberRenderer.renderSync(nextVNode);
 
-      if (!managedDomRoot) {
-        syncRoot(state.root, nextVNode);
-        state.currentVNode = nextVNode;
-        state.lastPatches = [];
-        pushHistory(state.history, nextVNode);
-
-        return {
-          patches: [],
-          previousVNode: state.history.entries[Math.max(0, state.history.currentIndex - 1)],
-          currentVNode: state.currentVNode,
-        };
-      }
-
-      const patches = diff(state.currentVNode, nextVNode, {
-        mode: state.diffMode,
+      return commitFiberResult(nextVNode, result, {
+        exposePatches: hadMountedTree,
+        pushHistory: true,
       });
+    },
 
-      // [업데이트 7] diff는 old/new VNode를 비교해 patch 목록만 계산한다.
-      // diff가 "무엇을 바꿀지"를 계산했다면,
-      // applyPatches는 그 목록을 실제 DOM 조작으로 옮긴다.
-      // [업데이트 8] applyPatches가 계산된 patch를 실제 DOM에 반영한다.
-      applyPatches(managedDomRoot, patches);
-      state.currentVNode = nextVNode;
-      state.lastPatches = patches;
-      state.totalPatchCount += countDisplayPatches(patches);
-      state.rawTotalPatchCount += patches.length;
-      pushHistory(state.history, nextVNode);
+    async patchAsync(nextVNode) {
+      const hadMountedTree = Boolean(state.fiberRenderer.getCurrentRoot());
+      const result = await state.fiberRenderer.render(nextVNode);
 
-      return {
-        patches,
-        previousVNode: state.history.entries[Math.max(0, state.history.currentIndex - 1)],
-        currentVNode: state.currentVNode,
-      };
+      return commitFiberResult(nextVNode, result, {
+        exposePatches: hadMountedTree,
+        pushHistory: true,
+      });
     },
 
     undo() {
       const result = undoHistory(state.history);
 
       if (result.moved) {
-        syncRoot(state.root, result.currentVNode);
-        state.currentVNode = result.currentVNode;
-        state.lastPatches = [];
+        const fiberResult = state.fiberRenderer.renderSync(result.currentVNode);
+        commitFiberResult(result.currentVNode, fiberResult, {
+          exposePatches: false,
+          pushHistory: false,
+        });
       }
 
       return result;
@@ -151,9 +147,11 @@ export function createEngine(options = {}) {
       const result = redoHistory(state.history);
 
       if (result.moved) {
-        syncRoot(state.root, result.currentVNode);
-        state.currentVNode = result.currentVNode;
-        state.lastPatches = [];
+        const fiberResult = state.fiberRenderer.renderSync(result.currentVNode);
+        commitFiberResult(result.currentVNode, fiberResult, {
+          exposePatches: false,
+          pushHistory: false,
+        });
       }
 
       return result;
@@ -177,7 +175,12 @@ export function createEngine(options = {}) {
       }
 
       state.diffMode = nextMode;
+      state.fiberRenderer.setDiffMode(nextMode);
       return state.diffMode;
+    },
+
+    cancelPendingRender() {
+      return state.fiberRenderer.cancel();
     },
 
     inspect() {

@@ -127,7 +127,7 @@ function resolveHighlightTarget(node) {
   return baseNode;
 }
 
-function highlightPatchedNode(node) {
+export function highlightPatchedNode(node) {
   // 실제 patch가 적용된 뒤 "어디가 바뀌었는지" 눈으로 보이게 하는 보조 기능이다.
   // 디버그/데모용 하이라이트라서 patch 자체의 correctness와는 별개다.
   const target = resolveHighlightTarget(node);

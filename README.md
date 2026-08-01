@@ -1,6 +1,6 @@
-# Week5 React-like Runtime
+# Week5 React-like Fiber Runtime
 
-week5 과제인 React의 `Component · State · Hooks` 포함한 미니 React를 구현하고, 포켓몬 공개 데이터를 활용해 `포켓몬 카드 컬렉션` 데모를 `단일 루트 기반 다중 페이지 SPA(Single Page Application)`으로 구현했습니다.
+week5 과제인 React의 `Component · State · Hooks · Fiber`를 포함한 미니 React를 구현하고, 포켓몬 공개 데이터를 활용해 `포켓몬 카드 컬렉션` 데모를 `단일 루트 기반 다중 페이지 SPA(Single Page Application)`으로 구현했습니다.
 
 이 저장소의 장기 React 호환 문서는 [archive/v2](./archive/v2)에 보관했고, 현재 기준 문서는 week5 제출용 v3 문서입니다.
 
@@ -17,11 +17,11 @@ week5 과제인 React의 `Component · State · Hooks` 포함한 미니 React를
 
 ## 한눈에 보기
 
-- 라이브러리 핵심: `FunctionComponent`, 루트 전용 `useState / useEffect / useMemo`, `Virtual DOM + Diff + Patch`
+- 라이브러리 핵심: `FunctionComponent`, 루트 전용 `useState / useEffect / useMemo`, `Fiber + Virtual DOM`
 - 현재 시연 앱: `Dashboard / Collection / Detail / Settings`
 - 데이터 출처: `PokeAPI` + `official-artwork` 이미지
 - 정규 전국도감 범위: `#001 ~ #1025`
-- 현재 테스트 결과: `78 passed, 0 failed, 0 skipped`
+- 현재 테스트 결과: `83 passed, 0 failed, 0 skipped`
 
 ## 앱 미리보기
 
@@ -60,7 +60,11 @@ week5 과제인 React의 `Component · State · Hooks` 포함한 미니 React를
   - `useEffect`: 문서 제목 변경, 카드 데이터 로딩, 상세 데이터 로딩, localStorage 저장
   - `useMemo`: 필터/정렬 결과, KPI 수치, 선택 카드, 타입 요약
 - `Virtual DOM + Diff + Patch`
-  - `setState` 이후 루트 컴포넌트를 다시 실행하고, 이전/다음 VDOM을 비교해 필요한 DOM만 갱신합니다.
+  - `setState` 이후 루트 컴포넌트를 다시 실행하고, work-in-progress Fiber 트리를 만든 뒤 필요한 DOM만 commit합니다.
+- `Fiber`
+  - 각 노드는 `parent / child / sibling / alternate` 연결을 가집니다.
+  - `patchAsync()`는 작업을 unit으로 나누고 `requestIdleCallback` 또는 timeout fallback 사이에서 yield/resume합니다.
+  - render phase가 완성되기 전에는 현재 DOM을 변경하지 않습니다.
 - `실제 브라우저 상호작용`
   - 카드 검색, 타입 필터, 정렬, 즐겨찾기 토글, 페이지 전환, 설정 변경이 모두 동작합니다.
 
@@ -71,8 +75,9 @@ flowchart TD
   A[src/index.js\n공개 API] --> B[src/core/runtime\nFunctionComponent + Hooks]
   A --> C[src/core/vnode\nh + normalizeChildren]
   B --> D[src/core/engine\ncreateEngine]
-  D --> E[src/core/reconciler\ndiff]
-  D --> F[src/core/renderer-dom\npatch + DOM update]
+  D --> E[src/core/fiber\nwork loop + reconciliation]
+  E --> F[src/core/renderer-dom\ncommit DOM effects]
+  A --> J[src/core/reconciler\ndiff legacy learning API]
   A --> G[src/app/main.js\n브라우저 부트스트랩]
   G --> H[src/app/App.js\n루트 상태]
   H --> I[Dashboard / Collection / Detail / Settings]
@@ -95,7 +100,8 @@ sequenceDiagram
   participant Runtime as createApp / FunctionComponent
   participant App as src/app/App.js
   participant Resolver as resolveComponentTree()
-  participant Engine as diff + patch
+  participant Engine as Fiber Engine
+  participant Fiber as WIP Fiber Tree
   participant DOM as Browser DOM
 
   Browser->>Main: HTML 로드
@@ -104,7 +110,9 @@ sequenceDiagram
   App->>App: useEffect로 카탈로그 로드
   App->>Resolver: 자식 stateless component 전개
   Resolver->>Engine: 최종 VDOM 전달
-  Engine->>DOM: 필요한 DOM만 patch
+  Engine->>Fiber: unit of work로 reconciliation
+  Fiber-->>Engine: effect flags + alternate tree
+  Engine->>DOM: commit phase에서 effect 반영
   App->>DOM: 카드 tilt / holo 효과는 CSS 변수만 갱신
 ```
 
@@ -186,7 +194,8 @@ sequenceDiagram
 - 함수형 컴포넌트로 UI를 선언합니다.
 - 상태가 바뀌면 다시 렌더링됩니다.
 - Hook 호출 순서에 따라 상태를 유지합니다.
-- Virtual DOM을 만든 뒤 이전 트리와 비교해 필요한 DOM만 갱신합니다.
+- Virtual DOM을 Fiber 작업 단위로 바꾸고 이전 `alternate`와 비교해 필요한 DOM만 갱신합니다.
+- render phase와 commit phase를 분리합니다.
 - `useEffect`로 렌더 이후 부수 효과를 처리하고, `useMemo`로 파생 계산을 캐시합니다.
 
 ## 실제 React와의 차이점
@@ -194,6 +203,7 @@ sequenceDiagram
 - 상태와 Hook은 루트 컴포넌트에서만 사용합니다.
 - 자식 컴포넌트는 상태 없는 pure function입니다.
 - Context, Ref, Suspense, Portal, SSR 같은 고급 기능은 제외합니다.
+- lane 기반 우선순위와 preemption은 제외하며, 현재 cooperative scheduler는 FIFO입니다.
 - 공개 API 호환보다 구조 이해와 과제 설명 가능성을 우선합니다.
 
 ## 테스트 전략과 결과
@@ -219,7 +229,7 @@ sequenceDiagram
 
 현재 테스트 결과:
 
-- `78 passed, 0 failed, 0 skipped`
+- `83 passed, 0 failed, 0 skipped`
 
 ## 실행 방법
 
@@ -250,6 +260,8 @@ npm run build
 - 루트 상태 기반 데이터 흐름
 - 자식 stateless component 구조
 - `useState`, `useEffect`, `useMemo` 실사용
+- Fiber work-in-progress / alternate 트리
+- 중단·재개 가능한 `patchAsync()`와 원자적 commit
 - 외부 데이터 로딩과 fallback 처리
 - 브라우저 시연 가능
 - 테스트와 빌드 통과

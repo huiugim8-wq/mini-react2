@@ -1,7 +1,7 @@
 /*
  * Responsibility:
  * - Core 전역에서 공유하는 상수 집합을 정의한다.
- * - VNode 타입, diff 모드, patch 타입, 예약 prop 정책을 한곳에서 관리한다.
+ * - VNode 타입, reconciliation 모드, 호환 patch 타입, 예약 prop 정책을 한곳에서 관리한다.
  *
  * Inputs/Outputs:
  * - 입력 없음

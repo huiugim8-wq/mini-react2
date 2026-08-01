@@ -192,7 +192,7 @@ update 때는 전체를 다시 만들지 않고 patch만 반영한다.
 
 - [src/core/engine/createEngine.js](../src/core/engine/createEngine.js)
 
-엔진은 runtime과 diff/patch 계층을 연결하는 중간 facade다.
+엔진은 runtime과 Fiber render/commit 계층을 연결하는 중간 facade다.
 
 엔진이 관리하는 것:
 
@@ -200,6 +200,7 @@ update 때는 전체를 다시 만들지 않고 patch만 반영한다.
 - diff mode
 - history
 - 마지막 patch 목록
+- current/work-in-progress Fiber와 scheduler 통계
 - root DOM 동기화
 
 즉, runtime은 Hook과 상태를 관리하고,
@@ -212,9 +213,9 @@ flowchart TD
   A[App 함수 실행] --> B[h로 VNode 생성]
   B --> C[resolveComponentTree]
   C --> D[최종 VNode 트리]
-  D --> E[diff 이전 상태와 비교]
-  E --> F[Patch 목록 생성]
-  F --> G[applyPatches로 DOM 수정]
+  D --> E[work-in-progress Fiber 생성]
+  E --> F[alternate와 reconciliation]
+  F --> G[Fiber effect commit]
   G --> H[commitEffects]
 ```
 
@@ -222,4 +223,4 @@ flowchart TD
 
 한 문장으로 정리하면:
 
-> 이 시스템은 화면을 먼저 VNode로 설명하고, resolver로 자식 컴포넌트를 펼친 뒤, diff로 바뀐 점만 계산하고, patch로 DOM에 최소 수정만 적용한다.
+> 이 시스템은 화면을 먼저 VNode로 설명하고, resolver로 자식 컴포넌트를 펼친 뒤, Fiber 작업 단위로 이전 alternate와 비교하고 완성된 effect만 DOM에 commit한다.

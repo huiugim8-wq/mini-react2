@@ -358,7 +358,7 @@ update scheduling과 unmount는 함께 정의되어야 한다.
 - 자식 컴포넌트는 props-only pure function으로 유지된다.
 - 자식 컴포넌트 전개를 담당하는 resolver 단계가 존재한다.
 - VDOM 생성과 DOM 반영이 분리되어 있다.
-- DOM 갱신이 diff/patch 기반으로 수행된다.
+- DOM 갱신이 Fiber render/commit 기반으로 수행된다.
 - effect 실행이 DOM 반영 뒤 commit 단계에서 처리된다.
 - `unmount` 시 cleanup과 루트 정리가 수행된다.
 - `src/app/main.js`가 `#app` root를 기준으로 앱을 부트스트랩한다.

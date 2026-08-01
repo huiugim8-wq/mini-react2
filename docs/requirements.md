@@ -348,7 +348,7 @@ v3 라이브러리를 사용하는 앱은 아래 계약을 따라야 한다.
 - 루트 컴포넌트가 `FunctionComponent` 클래스로 관리된다.
 - 루트 컴포넌트에서 `useState`, `useEffect`, `useMemo`가 동작한다.
 - 자식 컴포넌트는 stateless component로 동작한다.
-- 상태 변경 시 Virtual DOM diff/patch를 거쳐 필요한 DOM만 갱신된다.
+- 상태 변경 시 Virtual DOM을 Fiber work-in-progress로 만들고 필요한 DOM effect만 commit한다.
 - `unmount` 시 effect cleanup과 루트 정리가 수행된다.
 - `src/index.js`가 문서에 정의된 v3 공개 API를 노출한다.
 - `src/app/main.js`가 브라우저 데모 엔트리포인트로 동작한다.

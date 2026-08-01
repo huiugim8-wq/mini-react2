@@ -51,5 +51,8 @@ export function inspectEngine(engineState) {
     rawTotalPatchCount: engineState.rawTotalPatchCount ?? rawLastRenderPatchCount,
     patchLabels: lastPatches.map(describePatch),
     lastPatches,
+    fiber: engineState.fiberRenderer?.inspect?.() ?? null,
+    lastFiberEffects: engineState.lastFiberEffects ?? [],
+    lastFiberStats: engineState.lastFiberStats ?? null,
   };
 }

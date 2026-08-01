@@ -1,7 +1,7 @@
 {
   "name": "virtual-dom-engine",
   "version": "0.1.0",
-  "description": "A React-like Virtual DOM / Diff / Patch learning engine with a demo page.",
+  "description": "A React-like Fiber / Virtual DOM learning runtime with cooperative scheduling.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -25,6 +25,9 @@
   },
   "keywords": [
     "virtual-dom",
+    "fiber",
+    "scheduler",
+    "concurrent-rendering",
     "diff",
     "patch",
     "reconciler",

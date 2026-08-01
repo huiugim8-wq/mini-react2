@@ -31,7 +31,7 @@
 3. `FunctionComponent`가 루트 `App` 함수를 실행한다.
 4. `App`과 자식 함수형 컴포넌트들이 `h()`로 VNode를 만든다.
 5. `resolveComponentTree()`가 자식 함수형 컴포넌트를 실제 VNode 트리로 전개한다.
-6. `createEngine()`이 최초 DOM 렌더 또는 diff/patch 기반 DOM 갱신을 수행한다.
+6. `createEngine()`이 VNode를 work-in-progress Fiber로 만들고 DOM effect를 commit한다.
 7. `useEffect`로 수집된 effect는 DOM 반영 이후 commit 된다.
 
 ## 4. 런타임 클래스 다이어그램
@@ -56,8 +56,8 @@
 
 이 프로젝트에서 루트 컴포넌트의 상태 저장소, Hook 슬롯, 렌더 사이클, effect commit, unmount cleanup은 모두 `FunctionComponent`가 관리한다.
 
-즉, 실제 React의 Fiber + 컴포넌트 인스턴스 분산 구조 대신,
-이 프로젝트는 `루트 하나를 관리하는 런타임 관리자 클래스`를 중심으로 설계되어 있다.
+Hook 상태는 `루트 하나를 관리하는 런타임 관리자 클래스`가 소유하고,
+host VNode reconciliation은 별도의 Fiber 트리가 담당한다.
 
 ### 6.2 `App`이 모든 상태를 소유한다
 
@@ -87,13 +87,14 @@ resolver 단계에서는 Hook 사용 자체가 금지된다.
 따라서 이 프로젝트의 자식 컴포넌트는 실제 React의 독립 상태 컴포넌트라기보다,
 `props -> VNode`를 반환하는 순수 렌더 함수에 가깝다.
 
-### 6.4 엔진 계층은 `diff -> patch -> DOM`으로 이어진다
+### 6.4 엔진 계층은 `Fiber render -> commit -> DOM`으로 이어진다
 
 렌더 결과는 VNode 트리로 만들어진 뒤 엔진으로 전달된다.
 
-- 최초 mount: `createDomFromVNode()`로 DOM 전체 생성
-- update: `diff()`로 patch 목록 계산
-- commit: `applyPatches()`로 실제 DOM 변경
+- 최초 mount: alternate가 없는 Fiber 트리 생성 후 DOM 배치
+- update: 이전 alternate와 새 VNode를 unit 단위로 reconciliation
+- commit: `PLACEMENT / UPDATE / DELETION / MOVE` effect를 실제 DOM에 반영
+- 호환성: 기존 `diff()`와 `applyPatches()`는 공개 학습 API 및 단위 테스트용으로 유지
 
 이 구조 덕분에 앱 계층과 DOM 반영 계층이 분리된다.
 
@@ -120,41 +121,39 @@ resolver 단계에서는 Hook 사용 자체가 금지된다.
 즉, 이 프로젝트는 React의 `state is local to each component instance` 모델이 아니라,
 `all state lives in the single root app` 모델을 채택한다.
 
-### 7.2 자식 컴포넌트는 Fiber 단위가 아니다
+### 7.2 자식 컴포넌트 경계는 Fiber 단위가 아니다
 
 실제 React는 각 컴포넌트가 Fiber 노드 수준에서 추적되며,
 컴포넌트 경계 단위로 reconciliation이 이뤄진다.
 
-반면 이 프로젝트는 자식 함수형 컴포넌트를 먼저 실행해 일반 VNode로 평탄화한 뒤 diff를 수행한다.
-즉, diff의 대상은 "컴포넌트 트리"라기보다 "해석이 끝난 VNode 트리"다.
+이 프로젝트는 자식 함수형 컴포넌트를 먼저 실행해 일반 VNode로 평탄화한 뒤 Fiber를 만든다.
+즉, Fiber의 대상은 "컴포넌트 트리"라기보다 "해석이 끝난 host VNode 트리"다.
 
 이 차이는 내부 동작을 꽤 크게 바꾼다.
 
 - 실제 React는 컴포넌트 경계마다 작업 단위를 가진다.
-- 이 프로젝트는 자식을 먼저 실행해 "결과물 VNode"로 바꾼 뒤 비교한다.
+- 이 프로젝트는 자식을 먼저 실행해 "결과물 VNode"로 바꾼 뒤 host Fiber를 만든다.
 - 따라서 자식 컴포넌트 자체의 생명주기나 개별 인스턴스 identity가 약하다.
-- diff는 함수 컴포넌트를 이해하는 것이 아니라, 이미 확정된 일반 노드 구조를 비교한다.
+- Fiber reconciler는 함수 컴포넌트 경계가 아니라 이미 확정된 일반 노드 구조를 비교한다.
 
 발표 관점에서는 이것을 "컴포넌트 기반 렌더링은 맞지만, reconciliation의 기준점은 실제 React보다 더 평면적이다"라고 설명하면 정확하다.
 
-### 7.3 스케줄러가 매우 단순하다
+### 7.3 스케줄러는 cooperative FIFO 모델이다
 
 실제 React는 우선순위, interruptible rendering, concurrent features 같은 복잡한 스케줄링 개념을 가진다.
-이 프로젝트는 `sync` 또는 `microtask batching` 정도만 지원하는 단순한 업데이트 예약 방식을 쓴다.
-
-즉, 복잡한 동시성 모델은 없다.
+이 프로젝트는 `sync / microtask batching`과 별개로 Fiber work scheduler를 제공한다.
+`patchAsync()`는 unit을 slice로 나누고 yield/resume할 수 있지만, 우선순위는 FIFO로 단순화했다.
 
 조금 더 구체적으로 보면 다음이 없다.
 
 - lane priority
 - transition 우선순위
-- render 중단과 재개
-- background rendering
-- time slicing
 - selective hydration
+- lane priority와 transition 우선순위
+- 진행 중인 work의 부분 preemption
 
-대신 이 프로젝트의 상태 변경은 결국 `component.update()`를 다시 호출하는 방향으로 이어진다.
-즉, 업데이트 모델이 명확하고 설명하기 쉽지만, 실제 React처럼 큰 트리에서 세밀하게 작업을 나누지는 않는다.
+새 render가 예약되면 commit 전의 오래된 work-in-progress는 취소할 수 있으며,
+완성된 트리만 commit하므로 현재 DOM은 render phase 동안 원자적으로 보존된다.
 
 ### 7.4 effect 모델이 단순화되어 있다
 
@@ -202,7 +201,7 @@ resolver 단계에서는 Hook 사용 자체가 금지된다.
 - Concurrent rendering
 
 현재 프로젝트는 week5 과제 범위에 맞춰,
-`함수형 컴포넌트 + 루트 상태 + useState/useEffect/useMemo + VDOM diff/patch`에 집중한 축소 구현이다.
+`함수형 컴포넌트 + 루트 상태 + useState/useEffect/useMemo + host Fiber`에 집중한 축소 구현이다.
 
 즉, 이 프로젝트의 목표는 "React와 완전히 같은 앱 프레임워크 만들기"가 아니라,
 "React의 핵심 개념 몇 가지를 직접 구현해 설명 가능하게 만들기"다.
@@ -220,8 +219,8 @@ resolver 단계에서는 Hook 사용 자체가 금지된다.
 3. 루트 update 예약
 4. 루트 `App` 재실행
 5. 자식 함수형 컴포넌트 재전개
-6. VNode diff
-7. DOM patch
+6. work-in-progress Fiber reconciliation
+7. Fiber effect commit
 
 이 흐름은 학습에는 매우 좋지만,
 실제 React처럼 복잡한 부분 렌더 최적화나 다양한 우선순위 제어를 제공하지는 않는다.
@@ -242,4 +241,4 @@ resolver 단계에서는 Hook 사용 자체가 금지된다.
 
 - 이 프로젝트는 "React를 완전히 복제"한 것이 아니라, 과제의 핵심 개념이 어떻게 동작하는지를 설명 가능한 구조로 재구성한 React-like Runtime이다.
 - 실제 React와 가장 큰 차이는 `모든 상태가 루트에만 있고, 자식은 stateless renderer`라는 점이다.
-- 따라서 이 구현은 React의 전체 범용 프레임워크라기보다, `Component + State + Hooks + VDOM + Diff + Patch`를 학습용으로 분해해 보여주는 엔진에 가깝다.
+- 따라서 이 구현은 React의 전체 범용 프레임워크라기보다, `Component + State + Hooks + VDOM + Fiber`를 학습용으로 분해해 보여주는 엔진에 가깝다.

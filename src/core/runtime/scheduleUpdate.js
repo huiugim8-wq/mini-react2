@@ -23,7 +23,7 @@ function flushScheduledUpdate(component, token) {
 
   component.scheduledUpdate = null;
   // 여기서부터 실제 update 사이클이 시작된다:
-  // performRender -> diff -> patch -> commitEffects
+  // performRender -> Fiber render/commit -> commitEffects
   component.update();
 }
 

@@ -23,6 +23,7 @@ function clearRootElement(rootElement) {
 
 export function unmountComponent(component) {
   cancelScheduledUpdate(component);
+  component.engine?.cancelPendingRender?.();
   component.pendingEffects = [];
 
   for (const slot of component.hooks) {
